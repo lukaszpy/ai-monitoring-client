@@ -2,9 +2,9 @@ import type { Language } from './i18n.js';
 
 export type AgentStatus = 'running' | 'idle' | 'waiting' | 'completed' | 'interrupted' | 'error' | 'compacting' | 'unknown';
 export type SessionSource = 'desktop' | 'vscode' | 'cli' | 'subagent' | 'unknown';
-export const RUNTIMES = ['codex', 'claude-code', 'gemini-cli'] as const;
+export const RUNTIMES = ['codex', 'claude-code', 'gemini-cli', 'copilot-cli'] as const;
 export type RuntimeId = typeof RUNTIMES[number];
-export const RUNTIME_LABELS: Record<RuntimeId, string> = { codex: 'Codex', 'claude-code': 'Claude Code', 'gemini-cli': 'Gemini CLI' };
+export const RUNTIME_LABELS: Record<RuntimeId, string> = { codex: 'Codex', 'claude-code': 'Claude Code', 'gemini-cli': 'Gemini CLI', 'copilot-cli': 'Copilot CLI' };
 export type ActionId = 'compact' | 'fresh-context';
 export type ContextAlertLevel = 'warn' | 'critical';
 export const COST_TOKEN_KINDS = ['input', 'cachedInput', 'output', 'cacheWrite', 'cacheWrite5m', 'cacheWrite1h'] as const;

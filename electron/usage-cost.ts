@@ -65,3 +65,14 @@ export function geminiCostUsage(usage: Data, model: string | null): ModelTokenUs
   const accounted = (input ?? 0) + tokens.output;
   return { model, tokens, complete: input !== null && cached !== null && output !== null && input >= cached && (n(usage.tool) ?? 0) === 0 && (n(usage.total) ?? accounted) <= accounted };
 }
+
+export function copilotCostUsage(usage: Data, model: string | null): ModelTokenUsage {
+  const tokens = emptyCostTokens();
+  const input = n(usage.inputTokens), cached = n(usage.cacheReadTokens), writes = n(usage.cacheWriteTokens), output = n(usage.outputTokens);
+  tokens.input = input !== null && cached !== null && writes !== null ? Math.max(0, input - cached - writes) : 0;
+  tokens.cachedInput = cached ?? 0;
+  tokens.cacheWrite = writes ?? 0;
+  tokens.output = output ?? 0;
+  const complete = input !== null && cached !== null && writes !== null && output !== null && input >= cached + writes;
+  return { model, tokens, complete };
+}

@@ -15,13 +15,14 @@ test('standard source directories follow the supplied system home on macOS, Wind
       codex: paths.join(home, '.codex'),
       'claude-code': paths.join(home, '.claude'),
       'gemini-cli': paths.join(home, '.gemini'),
+      'copilot-cli': paths.join(home, '.copilot'),
     });
   }
 });
 
 test('fresh settings obtain every source from the actual OS home without a configured username', () => {
   const sources = configuredDefaultSources({});
-  assert.deepEqual(sources.map(source => source.directory), ['.codex', '.claude', '.gemini'].map(folder => path.join(homedir(), folder)));
+  assert.deepEqual(sources.map(source => source.directory), ['.codex', '.claude', '.gemini', '.copilot'].map(folder => path.join(homedir(), folder)));
   const settings = settingsFromDisk(null, sources);
   assert.deepEqual(settings.sources, sources);
   assert.ok(settings.sources.every(source => source.enabled && source.contextLimitOverride === null));
@@ -33,15 +34,17 @@ test('overriding one runtime does not relocate the other runtimes beside its dir
   assert.equal(sources[0].directory, custom);
   assert.equal(sources[1].directory, path.join(homedir(), '.claude'));
   assert.equal(sources[2].directory, path.join(homedir(), '.gemini'));
+  assert.equal(sources[3].directory, path.join(homedir(), '.copilot'));
   assert.equal(defaultSources(custom)[1].directory, path.join(homedir(), '.claude'));
 });
 
 test('explicit per-runtime environment paths take precedence, while empty overrides use system defaults', () => {
-  const claude = path.resolve('my-claude-data'), gemini = path.resolve('my-gemini-data');
-  const sources = configuredDefaultSources({ CODEX_HOME: '', CLAUDE_CONFIG_DIR: claude, AI_MONITORING_GEMINI_HOME: gemini });
+  const claude = path.resolve('my-claude-data'), gemini = path.resolve('my-gemini-data'), copilot = path.resolve('my-copilot-data');
+  const sources = configuredDefaultSources({ CODEX_HOME: '', CLAUDE_CONFIG_DIR: claude, AI_MONITORING_GEMINI_HOME: gemini, COPILOT_HOME: copilot });
   assert.equal(sources[0].directory, path.join(homedir(), '.codex'));
   assert.equal(sources[1].directory, claude);
   assert.equal(sources[2].directory, gemini);
+  assert.equal(sources[3].directory, copilot);
 });
 
 test('saved custom directories and general preferences survive without modifying the system defaults', () => {

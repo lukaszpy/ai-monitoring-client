@@ -6,6 +6,7 @@ import test from 'node:test';
 import { ActivityBuffer, MAX_ACTIVITY_EVENTS, MAX_ACTIVITY_TEXT, geminiActivity, recordClaudeActivity, recordCodexActivity } from '../electron/session-activity.js';
 import { SessionStore } from '../electron/session-store.js';
 import { ClaudeAdapter } from '../electron/adapters/claude.js';
+import { CopilotAdapter } from '../electron/adapters/copilot.js';
 import { GeminiAdapter } from '../electron/adapters/gemini.js';
 import { AgentMonitor } from '../electron/monitor.js';
 import { defaultSources } from '../electron/settings.js';
@@ -145,4 +146,29 @@ test('floating windows stay inside graph bounds when dragged beyond an edge or t
   assert.deepEqual(constrainPosition({ x: 2000, y: 2000 }, bounds, size), { x: 632, y: 302 });
   assert.deepEqual(constrainPosition({ x: 140, y: 70 }, bounds, size), { x: 140, y: 70 });
   assert.deepEqual(constrainPosition({ x: 140, y: 70 }, { width: 400, height: 300 }, { width: 384, height: 284 }), { x: 8, y: 8 });
+});
+
+test('Copilot CLI adapter isolates root and subagent previews and omits reasoning blocks', async t => {
+  const home = await temporary(t);
+  const eventsFile = path.join(home, 'session-state', 'sess-1', 'events.jsonl');
+  await mkdir(path.dirname(eventsFile), { recursive: true });
+  await writeFile(eventsFile, jsonl([
+    { type: 'session.start', timestamp: at, data: { sessionId: 'sess-1', startTime: at, context: { cwd: '/repo' } } },
+    { type: 'user.message', timestamp: at, data: { messageId: 'u1', content: 'Root prompt' } },
+    { type: 'assistant.message', timestamp: at, data: { messageId: 'a1', content: 'Root reply', reasoningText: 'secret root thought' } },
+    { type: 'tool.execution_start', timestamp: at, data: { toolCallId: 't1', toolName: 'view', arguments: { path: '/repo/a.ts' } } },
+    { type: 'tool.execution_complete', timestamp: at, data: { toolCallId: 't1', success: false, result: { content: 'Not found' } } },
+    { type: 'subagent.started', agentId: 'sub-1', timestamp: at, data: { toolCallId: 't1', agentDisplayName: 'helper' } },
+    { type: 'assistant.message', agentId: 'sub-1', timestamp: at, data: { messageId: 'a2', content: 'Subagent reply', reasoningText: 'secret sub thought' } },
+  ]));
+  const adapter = new CopilotAdapter(home);
+  const snapshot = await adapter.read();
+  assert.doesNotMatch(JSON.stringify(snapshot), /Root reply|Subagent reply|secret/);
+  const rootPreview = adapter.preview('sess-1')!;
+  const subPreview = adapter.preview('sess-1/agent/sub-1')!;
+  assert.deepEqual(rootPreview.events.map(e => e.kind), ['user', 'assistant', 'tool', 'error']);
+  assert.doesNotMatch(JSON.stringify(rootPreview), /secret|Subagent reply/);
+  assert.deepEqual(subPreview.events.map(e => e.kind), ['assistant']);
+  assert.equal(subPreview.events[0].text, 'Subagent reply');
+  assert.doesNotMatch(JSON.stringify(subPreview), /secret|Root reply/);
 });

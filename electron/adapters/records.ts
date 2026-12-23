@@ -21,8 +21,17 @@ export function titleFrom(value: unknown): string | null {
   return clean.length > 100 ? `${clean.slice(0, 97)}…` : clean;
 }
 
+const PROVIDER_DEFAULTS: Record<Exclude<RuntimeId, 'codex'>, { title: string; modelProvider: string; contextMethod: string }> = {
+  'claude-code': { title: 'Sesja Claude Code', modelProvider: 'anthropic', contextMethod: 'claude-input' },
+  'gemini-cli': { title: 'Sesja Gemini CLI', modelProvider: 'google', contextMethod: 'gemini-prompt' },
+  'copilot-cli': { title: 'Sesja Copilot CLI', modelProvider: 'copilot', contextMethod: 'copilot-usage' },
+};
+
 export function providerSession(filePath: string, runtime: RuntimeId): AgentSession {
-  return { ...createSession(filePath), runtime, title: runtime === 'claude-code' ? 'Sesja Claude Code' : 'Sesja Gemini CLI', modelProvider: runtime === 'claude-code' ? 'anthropic' : 'google', source: 'cli', contextMethod: runtime === 'claude-code' ? 'claude-input' : 'gemini-prompt' };
+  const defaults = runtime === 'codex'
+    ? { title: 'Sesja Codex', modelProvider: 'openai', contextMethod: 'codex-last-usage' }
+    : PROVIDER_DEFAULTS[runtime];
+  return { ...createSession(filePath), runtime, ...defaults, source: 'cli' };
 }
 
 export interface Usage { input: number; output: number; total: number; at: string; limit: number | null; model: string | null; cost?: ModelTokenUsage }

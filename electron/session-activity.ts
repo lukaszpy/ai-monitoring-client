@@ -107,3 +107,27 @@ export function geminiActivity(messages: Data[]): SessionActivity {
   result.earlierEventsOmitted ||= messages.length > MAX_ACTIVITY_EVENTS;
   return result;
 }
+
+export function recordCopilotActivity(buffer: ActivityBuffer, value: unknown, sequence: number): void {
+  const record = obj(value), data = obj(record.data), at = record.timestamp;
+  const key = str(record.id) || `record-${sequence}`;
+  if (record.type === 'user.message') {
+    buffer.add('user', data.content, at, null, str(data.messageId) || key);
+  } else if (record.type === 'assistant.message') {
+    if (typeof data.content === 'string' && data.content.trim()) {
+      buffer.add('assistant', data.content, at, null, `${str(data.messageId) || key}:text`);
+    }
+  } else if (record.type === 'tool.execution_start') {
+    buffer.add('tool', data.arguments, at, data.toolName ?? data.toolTitle, str(data.toolCallId) || key);
+  } else if (record.type === 'tool.execution_complete') {
+    const result = obj(data.result);
+    const content = result.content ?? data.result ?? data.error;
+    buffer.add(data.success === false ? 'error' : 'result', content, at, null, `result:${str(data.toolCallId) || key}`);
+  } else if (record.type === 'session.compaction_start') {
+    buffer.add('status', '', at, 'compaction_started');
+  } else if (record.type === 'session.compaction_complete') {
+    buffer.add('status', '', at, 'compacted');
+  } else if (record.type === 'permission.requested' || record.type === 'permission.completed' || record.type === 'session.task_complete' || record.type === 'abort') {
+    buffer.add('status', '', at, record.type);
+  }
+}

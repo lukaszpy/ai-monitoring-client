@@ -146,12 +146,12 @@ try {
   }, customCodex);
   await page.getByTestId('source-codex').getByText(customCodex, { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Dodaj źródło' }).click();
-  await waitForSnapshot(snapshot => snapshot.settings.sources.length === 4);
+  await waitForSnapshot(snapshot => snapshot.settings.sources.length === 5);
   const added = (await page.evaluate(() => window.monitor.getSnapshot())).settings.sources.find(source => source.id.startsWith('codex-'));
   assert.equal(added.enabled, false);
   assert.equal(added.directory, codexHome, 'new sources use tool defaults, not the existing custom source directory');
   await page.getByRole('button', { name: `Usuń źródło ${added.id}`, exact: true }).click();
-  await waitForSnapshot(snapshot => snapshot.settings.sources.length === 3);
+  await waitForSnapshot(snapshot => snapshot.settings.sources.length === 4);
   await page.getByRole('button', { name: 'Przywróć domyślny katalog codex', exact: true }).click();
   await waitForSnapshot(snapshot => snapshot.sessions.length === 8);
   assert.equal((await page.evaluate(() => window.monitor.getSnapshot())).settings.sources[0].directory, codexHome);

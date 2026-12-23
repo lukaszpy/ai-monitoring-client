@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { AgentMonitor } from '../electron/monitor.js';
 import { ClaudeAdapter } from '../electron/adapters/claude.js';
+import { CopilotAdapter } from '../electron/adapters/copilot.js';
 import { GeminiAdapter } from '../electron/adapters/gemini.js';
 import { sessionKey, unavailableActions, type AdapterRegistry } from '../electron/adapters/contract.js';
 import { createSession } from '../electron/session-parser.js';
@@ -153,7 +154,7 @@ test('control adapter owns capabilities and receives the native ID via externalI
 
 test('settings migrate Codex home and validate unique bounded source IDs, limits and directories', () => {
   const settings = settingsFromDisk({ codexHome: '/custom', language: 'de', showCompleted: false, launchAtLogin: true }, defaultSources('/default/.codex'));
-  assert.equal(settings.sources[0].directory, '/custom'); assert.equal(settings.sources.length, 3);
+  assert.equal(settings.sources[0].directory, '/custom'); assert.equal(settings.sources.length, 4);
   assert.equal(settings.language, 'de'); assert.equal(settings.showCompleted, false); assert.equal(settings.launchAtLogin, false);
   const sources = defaultSources('/home/.codex');
   assert.deepEqual(validateSettingsPatch({ sources }), { sources });
@@ -197,4 +198,41 @@ test('telemetry cannot resurrect a measurement after compaction or cross source 
   await overlayTelemetry([s], source(root), root); assert.equal(s.contextTokens, null);
   s.updatedAt = '';
   await overlayTelemetry([s], source(root, 'claude-code', 'other'), root); assert.equal(s.contextTokens, null);
+});
+
+test('Copilot CLI reads root and subagent hierarchy, usage limits, permissions and compaction', async t => {
+  const root = await temporary(t);
+  const eventsFile = path.join(root, 'session-state', 'sess-1', 'events.jsonl');
+  await mkdir(path.dirname(eventsFile), { recursive: true });
+  await writeFile(eventsFile, jsonl([
+    { type: 'session.start', timestamp: at, data: { sessionId: 'sess-1', startTime: at, producer: 'copilot-agent', context: { cwd: '/Projects/copilot-app' } } },
+    { type: 'user.message', timestamp: at, data: { messageId: 'u1', content: 'Add Copilot adapter' } },
+    { type: 'session.usage_record', timestamp: at, data: { usage: { accounting: { usageId: 'call-1' }, model: 'gemini-4-neon', provider: { id: 'copilot' }, inputTokens: 40000, outputTokens: 500, cacheReadTokens: 30000, cacheWriteTokens: 0, maxPromptTokens: 200000 } } },
+    { type: 'session.usage_record', timestamp: at, data: { usage: { accounting: { usageId: 'call-1' }, model: 'gemini-4-neon', provider: { id: 'copilot' }, inputTokens: 40000, outputTokens: 500, cacheReadTokens: 30000, cacheWriteTokens: 0, maxPromptTokens: 200000 } } },
+    { type: 'tool.execution_start', timestamp: at, data: { toolCallId: 'tc-sub', toolName: 'task', arguments: { name: 'explore-sub' } } },
+    { type: 'subagent.started', agentId: 'sub-1', timestamp: at, data: { toolCallId: 'tc-sub', agentName: 'explore', agentDisplayName: 'explore-sub', agentDescription: 'Inspect repo', model: 'claude-sonnet-5.5' } },
+    { type: 'session.usage_record', agentId: 'sub-1', timestamp: later, data: { usage: { accounting: { usageId: 'sub-call-1' }, model: 'claude-sonnet-5.5', inputTokens: 10000, outputTokens: 200, cacheReadTokens: 2000, cacheWriteTokens: 1000, maxPromptTokens: 100000 } } },
+    { type: 'subagent.completed', agentId: 'sub-1', timestamp: later, data: { toolCallId: 'tc-sub', agentName: 'explore', agentDisplayName: 'explore-sub', model: 'claude-sonnet-5.5' } },
+    { type: 'tool.execution_complete', timestamp: later, data: { toolCallId: 'tc-sub', success: true, result: { content: 'done' } } },
+    { type: 'permission.requested', timestamp: later, data: { requestId: 'p1' } },
+  ]));
+  const adapter = new CopilotAdapter(root);
+  const first = await adapter.read();
+  assert.equal(first.exists, true); assert.equal(first.sessions.length, 2);
+  const main = first.sessions.find(s => s.id === 'sess-1')!;
+  const sub = first.sessions.find(s => s.id === 'sess-1/agent/sub-1')!;
+  assert.equal(main.project, 'copilot-app'); assert.equal(main.title, 'Add Copilot adapter');
+  assert.equal(main.contextTokens, 40000); assert.equal(main.contextLimit, 200000); assert.equal(main.contextPercent, 20); assert.equal(main.contextQuality, 'reported');
+  assert.equal(main.totalTokens, 40500); assert.equal(main.status, 'waiting');
+  assert.equal(sub.parentId, 'sess-1'); assert.equal(sub.lineage, 'parent'); assert.equal(sub.nickname, 'explore-sub'); assert.equal(sub.role, 'explore'); assert.equal(sub.title, 'Inspect repo');
+  assert.equal(sub.contextTokens, 10000); assert.equal(sub.contextLimit, 100000); assert.equal(sub.contextPercent, 10); assert.equal(sub.status, 'completed');
+
+  await appendFile(eventsFile, jsonl([
+    { type: 'permission.completed', timestamp: later, data: { requestId: 'p1' } },
+    { type: 'session.compaction_start', timestamp: later, data: { compactionAttemptId: 'c1' } },
+    { type: 'session.compaction_complete', timestamp: later, data: { success: true, outcome: 'applied', tokenLimit: 200000, compactionTokensUsed: { model: 'gemini-4-neon', inputTokens: 5000, outputTokens: 300, cacheReadTokens: 4000, cacheWriteTokens: 0 } } },
+  ]));
+  const afterCompact = (await adapter.read()).sessions.find(s => s.id === 'sess-1')!;
+  assert.equal(afterCompact.compactions, 1); assert.equal(afterCompact.contextTokens, null); assert.equal(afterCompact.contextPercent, null);
+  assert.equal(afterCompact.totalTokens, 45800); assert.equal(afterCompact.status, 'idle');
 });

@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createSession, applyRecord } from '../electron/session-parser.js';
-import { claudeCostUsage, geminiCostUsage, recordCodexCost } from '../electron/usage-cost.js';
+import { claudeCostUsage, copilotCostUsage, geminiCostUsage, recordCodexCost } from '../electron/usage-cost.js';
 import { defaultSources, settingsFromDisk, validateModelPrices, validateSettingsPatch } from '../electron/settings.js';
 import { ClaudeAdapter } from '../electron/adapters/claude.js';
+import { CopilotAdapter } from '../electron/adapters/copilot.js';
 import { GeminiAdapter } from '../electron/adapters/gemini.js';
 import { emptyCostEstimate, emptyCostTokens, estimateSessionCost, sumModelUsage } from '../src/shared/costs.js';
 import { COST_TOKEN_KINDS, type AgentSession, type ModelPrice, type ModelTokenUsage } from '../src/shared/types.js';
@@ -90,6 +91,20 @@ test('Gemini splits cached input and bills reasoning with output, preserving unk
   const result = geminiCostUsage(usage, 'model-a');
   assert.equal(result.tokens.input, 600); assert.equal(result.tokens.cachedInput, 400); assert.equal(result.tokens.output, 150); assert.equal(result.complete, true);
   assert.equal(geminiCostUsage({ ...usage, tool: 100, total: 1250 }, 'model-a').complete, false);
+});
+
+test('Copilot CLI splits cache read and cache write from total input and deduplicates usage records', async t => {
+  const direct = copilotCostUsage({ inputTokens: 39455, cacheReadTokens: 36219, cacheWriteTokens: 3234, outputTokens: 403 }, 'model-a');
+  assert.equal(direct.tokens.input, 2); assert.equal(direct.tokens.cachedInput, 36219); assert.equal(direct.tokens.cacheWrite, 3234); assert.equal(direct.tokens.output, 403); assert.equal(direct.complete, true);
+  assert.equal(copilotCostUsage({ inputTokens: 100, outputTokens: 10 }, 'model-a').complete, false);
+
+  const home = await mkdtemp(path.join(tmpdir(), 'ai-cost-copilot-')); t.after(() => rm(home, { recursive: true, force: true }));
+  const folder = path.join(home, 'session-state', 's1'); await mkdir(folder, { recursive: true });
+  const rec = { type: 'session.usage_record', timestamp: at, data: { usage: { accounting: { usageId: 'u1' }, model: 'model-a', inputTokens: 1000, cacheReadTokens: 200, cacheWriteTokens: 100, outputTokens: 50, maxPromptTokens: 200000 } } };
+  await writeFile(path.join(folder, 'events.jsonl'), [rec, rec].map(JSON.stringify).join('\n') + '\n');
+  const session = (await new CopilotAdapter(home).read()).sessions[0];
+  assert.equal(session.costUsage[0].tokens.input, 700); assert.equal(session.costUsage[0].tokens.cachedInput, 200); assert.equal(session.costUsage[0].tokens.cacheWrite, 100); assert.equal(session.costUsage[0].tokens.output, 50);
+  close(estimateSessionCost(session.costUsage, [price()]).amountUsd, 0.0023);
 });
 
 test('Claude cost ledger deduplicates assistant chunks and survives compaction without inheriting monetary totals', async t => {
@@ -243,7 +258,7 @@ test('unknown request bands and unseen cumulative jumps remain partial', () => {
 test('legacy source migration enables Codex defaults only and preserves opt-out and overrides', () => {
   const legacy = defaultSources().map(({ useBuiltInPrices: _builtIn, ...source }) => source);
   const migrated = settingsFromDisk({ sources: legacy });
-  assert.deepEqual(migrated.sources.map(source => source.useBuiltInPrices), [true, false, false]);
+  assert.deepEqual(migrated.sources.map(source => source.useBuiltInPrices), [true, false, false, false]);
   const config = { ...migrated.sources[0], useBuiltInPrices: false, modelPrices: [price('gpt-6.1-sol')] };
   assert.deepEqual(settingsFromDisk({ sources: [config] }).sources, [config]);
   for (const invalid of [null, 1, 'true']) assert.throws(() => validateSettingsPatch({ sources: [{ ...config, useBuiltInPrices: invalid }] }));

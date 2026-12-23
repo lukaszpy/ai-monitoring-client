@@ -49,7 +49,7 @@ export function validateSources(value: unknown): AgentSourceConfig[] {
 
 export function standardSourceDirectories(homeDirectory = homedir(), platform: NodeJS.Platform = process.platform): Record<RuntimeId, string> {
   const paths = platform === 'win32' ? path.win32 : path.posix;
-  return { codex: paths.join(homeDirectory, '.codex'), 'claude-code': paths.join(homeDirectory, '.claude'), 'gemini-cli': paths.join(homeDirectory, '.gemini') };
+  return { codex: paths.join(homeDirectory, '.codex'), 'claude-code': paths.join(homeDirectory, '.claude'), 'gemini-cli': paths.join(homeDirectory, '.gemini'), 'copilot-cli': paths.join(homeDirectory, '.copilot') };
 }
 
 export function defaultSources(codexHome = standardSourceDirectories().codex, homes?: Partial<Record<RuntimeId, string>>): AgentSourceConfig[] {
@@ -62,6 +62,7 @@ export function configuredDefaultSources(environment: NodeJS.ProcessEnv = proces
   return defaultSources(path.resolve(environment.CODEX_HOME || standard.codex), {
     'claude-code': path.resolve(environment.CLAUDE_CONFIG_DIR || standard['claude-code']),
     'gemini-cli': path.resolve(environment.AI_MONITORING_GEMINI_HOME || standard['gemini-cli']),
+    'copilot-cli': path.resolve(environment.COPILOT_HOME || environment.AI_MONITORING_COPILOT_HOME || standard['copilot-cli']),
   });
 }
 
